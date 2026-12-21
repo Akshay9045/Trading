@@ -5,6 +5,7 @@ import zlib from 'zlib'
 import { growwGet } from './groww.js'
 import { nseDailyCandles } from './nseHistory.js'
 import { longHistory } from './history.js'
+import { NSE_HOST, NSE_ORIGIN } from './nseHost.js'
 
 const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
@@ -62,14 +63,14 @@ async function refreshNSEData() {
   if (nseCache.data && now - nseCache.ts < 25000) return nseCache.data  // fresh enough
 
   const r = await httpsGet({
-    hostname: 'www.nseindia.com',
+    hostname: NSE_HOST,
     path: '/api/allIndices',
     _jar: nseJar,
     headers: {
       'User-Agent': BROWSER_UA,
       'Accept': 'application/json, */*',
       'Accept-Language': 'en-IN,en;q=0.9',
-      'Referer': 'https://www.nseindia.com/',
+      'Referer': `${NSE_ORIGIN}/`,
       'Cookie': makeCookieStr(nseJar),
     },
   })
@@ -88,7 +89,7 @@ async function initNSESession() {
   try {
     // Hit homepage to get fresh cookies — short timeout on init so server starts fast
     const home = await httpsGet({
-      hostname: 'www.nseindia.com',
+      hostname: NSE_HOST,
       path: '/',
       _jar: nseJar,
       _timeout: 5000,

@@ -1,12 +1,13 @@
 // ── Option prices: Groww live data first, NSE public option chain as fallback ──
 // Groww's market-data endpoints need a plan that includes live data; without it
 // they return 403 even though order endpoints work. NSE's public option chain
-// (same data the nseindia.com option-chain page shows) keeps paper fills and
+// (same data NSE's option-chain page shows) keeps paper fills and
 // order validation working in the meantime.
 import https from 'https'
 import zlib from 'zlib'
 import { liveBroker } from './liveBroker.js'
 import { getContractBySymbol } from './instruments.js'
+import { NSE_HOST, NSE_ORIGIN } from './nseHost.js'
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -22,7 +23,7 @@ export function nseGet(path, referer) {
   const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ')
   return new Promise((resolve, reject) => {
     const req = https.get({
-      hostname: 'www.nseindia.com', path,
+      hostname: NSE_HOST, path,
       headers: { 'User-Agent': UA, 'Accept': 'application/json, */*', 'Accept-Language': 'en-IN,en;q=0.9', 'Accept-Encoding': 'gzip, deflate', 'Referer': referer, ...(cookie ? { Cookie: cookie } : {}) },
     }, res => {
       for (const c of [].concat(res.headers['set-cookie'] || [])) {
@@ -46,10 +47,10 @@ const nseExpiry = (iso) => { const [y, m, d] = iso.split('-'); return `${d}-${MO
 
 async function fetchChain(underlying, expiry) {
   const path = `/api/option-chain-v3?type=Indices&symbol=${underlying}&expiry=${nseExpiry(expiry)}`
-  const referer = 'https://www.nseindia.com/option-chain'
+  const referer = `${NSE_ORIGIN}/option-chain`
   let r = await nseGet(path, referer)
   if (r.status === 401 || r.status === 403) {   // cookies expired — refresh from the option-chain page
-    await nseGet('/option-chain', 'https://www.nseindia.com/').catch(() => {})
+    await nseGet('/option-chain', `${NSE_ORIGIN}/`).catch(() => {})
     r = await nseGet(path, referer)
   }
   if (r.status !== 200) throw new Error(`NSE option chain HTTP ${r.status}`)
