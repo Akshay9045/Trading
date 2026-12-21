@@ -3,10 +3,11 @@
 // refuse. Daily only, up to the last completed session — NSE has no intraday history.
 // The endpoint returns at most ~70 rows per request, so we walk back in 90-day chunks.
 import { nseGet } from './prices.js'
+import { NSE_HOST, NSE_ORIGIN } from './nseHost.js'
 
 const INDEX_NAME = { NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK' }
 const PAGE = '/reports-indices-historical-index-data'
-const REFERER = `https://www.nseindia.com${PAGE}`
+const REFERER = `${NSE_ORIGIN}${PAGE}`
 const CHUNK_DAYS = 90
 const CHUNKS = 5                     // ~300 trading days; the backtest needs 90+
 const CACHE_MS = 60 * 60_000
@@ -28,7 +29,7 @@ async function fetchChunk(index, from, to) {
   const path = `/api/historicalOR/indicesHistory?indexType=${encodeURIComponent(index)}&from=${fmtDate(from)}&to=${fmtDate(to)}`
   let r = await nseGet(path, REFERER)
   if (r.status === 401 || r.status === 403) {   // cookies expired — refresh from the report page
-    await nseGet(PAGE, 'https://www.nseindia.com/').catch(() => {})
+    await nseGet(PAGE, `${NSE_ORIGIN}/`).catch(() => {})
     r = await nseGet(path, REFERER)
   }
   if (r.status !== 200) throw new Error(`NSE history HTTP ${r.status}`)
