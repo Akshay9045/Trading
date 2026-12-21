@@ -51,6 +51,15 @@ const GROWW_SYMBOL = { NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY' }
 const GROWW_INTERVAL = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '1D': 1440, '1W': 1440 }
 const GROWW_DAYS     = { '1m': 3, '5m': 10, '15m': 20, '1h': 60, '1D': 400, '1W': 400 }
 
+// Groww's intraday history includes pre-open (09:00–09:15) and post-close (15:30–16:00)
+// candles. They aren't regular trading and skew every indicator, so intraday candles
+// are limited to the 09:15–15:30 IST session.
+const inSession = (t) => {
+  const d = new Date((Number(t) + 5.5 * 3600) * 1000)
+  const m = d.getUTCHours() * 60 + d.getUTCMinutes()
+  return m >= 9 * 60 + 15 && m < 15 * 60 + 30
+}
+
 // Groww expects exchange-local time (IST), not UTC — shift +5:30 before formatting
 const growwFmtTime = (d) => new Date(d.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ')
 
@@ -213,7 +222,7 @@ const growwCandles = async (url) => {
   const j = await growwGet(path)
   const candles = (j.payload?.candles || [])
     .map(c => ({ time: c[0], open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] || 0 }))
-    .filter(c => c.close > 0)
+    .filter(c => c.close > 0 && (interval >= 1440 || inSession(c.time)))
   return { symbol, candles }
 }
 
