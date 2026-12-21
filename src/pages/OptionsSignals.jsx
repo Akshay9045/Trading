@@ -7,6 +7,7 @@ import {
 import { useDirectionalSignal, useRealtimeQuote, useOptionChain, useExpiries } from '../hooks/useMarketData'
 import { buildOptionsSignal } from '../services/optionsEngine'
 import OptionsSignalCard, { GRADE_STYLE } from '../components/options/OptionsSignalCard'
+import DayPlanCard from '../components/trade/DayPlanCard'
 import { useTrading } from '../context/TradingContext'
 import { ticketFromSignal } from '../components/trade/SignalWatcher'
 import RiskPanel from '../components/options/RiskPanel'
@@ -363,6 +364,14 @@ const OptionsSignals = () => {
           </div>
         </div>
       </GlassCard>
+
+      {/* ── Today's locked plan — the decision to trade from (doesn't flip) ── */}
+      <DayPlanCard symbol={selected} spot={liveQuote?.price} chain={optionChain} delay={0.08} />
+
+      <p className="text-[11px] text-gray-500 -mt-2">
+        The signal cards below re-read the indicators on every candle, so they can change during the day.
+        Trade from <span className="text-gray-300">Today's plan</span> above — it's decided once at 09:45 and tested on 3 years of data.
+      </p>
 
       {/* ── Main layout ── */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">

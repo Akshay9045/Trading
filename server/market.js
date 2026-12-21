@@ -5,6 +5,7 @@ import zlib from 'zlib'
 import { growwGet } from './groww.js'
 import { nseDailyCandles } from './nseHistory.js'
 import { longHistory } from './history.js'
+import { getDayPlan } from './dayPlan.js'
 import { NSE_HOST, NSE_ORIGIN } from './nseHost.js'
 
 const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
@@ -263,6 +264,7 @@ export const marketRoutes = {
   '/api/groww/candles':      { fn: growwCandles },
   '/api/groww/option-chain': { fn: growwOptionChain },
   '/api/groww/quote':        { fn: growwQuote },
+  '/api/dayplan':            { fn: (url) => getDayPlan(url.searchParams.get('symbol')) },
 }
 
 export { yahooProxy }
