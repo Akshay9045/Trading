@@ -44,6 +44,33 @@ const gradeTrade = (signal) => {
   return { dir, quality, label, tone, winRate, basis: winRate != null ? 'backtested' : 'untested' }
 }
 
+// ── One headline % per opinion, identical on every card ───────────────────────
+// Each opinion shows the most accurate number available, with what it is based on.
+// Engine: backtested win rate on past candles, else the formula score (untested).
+// AI: its measured hit rate once enough of its calls have been scored against what
+// the market did, else the confidence the model states about itself (unchecked).
+const MIN_SCORED_AI_CALLS = 10
+
+const engineScore = (signal) => {
+  if (!signal) return null
+  if (signal.calibrated && signal.backtestWinRate != null) {
+    return { pct: signal.backtestWinRate, basis: 'backtested', note: `${signal.backtestSamples} past trades · ${signal.expectancy} R/trade` }
+  }
+  return { pct: signal.confidence ?? null, basis: 'untested', note: 'formula score · not enough history to backtest' }
+}
+
+const aiScore = (result, record) => {
+  if (!result || result.error) return null
+  const scored = record?.scored || 0
+  if (scored >= MIN_SCORED_AI_CALLS && record.aiRate != null) {
+    return { pct: record.aiRate, basis: 'measured', note: `${record.aiRight}/${scored} past calls right` }
+  }
+  return {
+    pct: result.confidence, basis: "AI's guess",
+    note: scored ? `only ${scored} call${scored > 1 ? 's' : ''} scored so far · needs ${MIN_SCORED_AI_CALLS}` : 'not scored yet',
+  }
+}
+
 // ── No-key setup card ─────────────────────────────────────────────────────────
 const SetupCard = () => (
   <GlassCard className="p-6 border-hold/20" delay={0}>
@@ -210,7 +237,8 @@ const ClaudeResultCard = ({ result, symbol, livePrice, signal, chain, plan, aiPl
   const aiWarn = [...(engDir && !agrees ? [`Backtest picks ${engDir}`] : []), ...(aiPlan && !aiPlan.ok ? aiPlan.reasons : [])]
   const isTrade = (isAI ? aiWarn : blocks).length === 0
 
-  const tested = signal?.calibrated ? signal.backtestWinRate : null
+  const eScore = engineScore(signal)
+  const aScore = aiScore(result, record)
 
   return (
     <GlassCard
@@ -256,23 +284,17 @@ const ClaudeResultCard = ({ result, symbol, livePrice, signal, chain, plan, aiPl
           <div className="text-right flex-shrink-0">
             {isAI ? (
               <>
-                <div className="text-[10px] text-gray-600 uppercase tracking-wide">AI says</div>
-                <div className={`text-3xl font-black font-mono ${result.confidence >= 55 ? 'text-bull' : 'text-hold'}`}>{result.confidence}%</div>
-                <div className="text-[9px] text-gray-600 font-mono">
-                  {record?.scored ? <>record {record.aiRight}/{record.scored} right ({record.aiRate}%)</> : 'its own guess · no record yet'}
-                </div>
+                <div className="text-[10px] text-gray-600 uppercase tracking-wide">AI · {aScore.basis}</div>
+                <div className={`text-3xl font-black font-mono ${aScore.pct >= 55 ? 'text-bull' : 'text-hold'}`}>{aScore.pct}%</div>
+                <div className="text-[9px] text-gray-600 font-mono">{aScore.note}</div>
               </>
             ) : (
               <>
-                <div className="text-[10px] text-gray-600 uppercase tracking-wide">Tested win rate</div>
-                <div className={`text-3xl font-black font-mono ${tested == null ? 'text-gray-500' : tested >= 50 ? 'text-bull' : 'text-hold'}`}>
-                  {tested != null ? `${tested}%` : '—'}
+                <div className="text-[10px] text-gray-600 uppercase tracking-wide">Engine · {eScore?.basis || 'no data'}</div>
+                <div className={`text-3xl font-black font-mono ${eScore?.pct == null ? 'text-gray-500' : eScore.pct >= 50 ? 'text-bull' : 'text-hold'}`}>
+                  {eScore?.pct != null ? `${eScore.pct}%` : '—'}
                 </div>
-                <div className="text-[9px] text-gray-600 font-mono">
-                  {signal?.calibrated
-                    ? <>{signal.expectancy} R/trade · n={signal.backtestSamples}</>
-                    : 'untested'}
-                </div>
+                <div className="text-[9px] text-gray-600 font-mono">{eScore?.note || 'no candles'}</div>
               </>
             )}
           </div>
@@ -300,7 +322,7 @@ const ClaudeResultCard = ({ result, symbol, livePrice, signal, chain, plan, aiPl
                 {record.engineRate != null && <> · engine {record.engineRight}/{record.scored} ({record.engineRate}%)</>}</>
             : 'no scored calls yet'}
           {record?.pending ? <span className="text-gray-600"> · {record.pending} waiting for the result</span> : null}
-          <span className="text-gray-700"> · AI says {result.confidence}% (its own guess, not shown as the score)</span>
+          {aScore.basis !== 'measured' && <span className="text-gray-700"> · until {MIN_SCORED_AI_CALLS} calls are scored, the AI % is its own unchecked guess</span>}
         </div>
       </div>
 
@@ -312,19 +334,15 @@ const ClaudeResultCard = ({ result, symbol, livePrice, signal, chain, plan, aiPl
               {
                 key: 'bt', title: 'Backtest trade', side: cardDir, p: plan,
                 tag: grade?.label, tagTone: grade?.tone,
-                pct: tested, pctLabel: 'tested win',
-                sub: signal?.calibrated
-                  ? `${signal.expectancy} R/trade · ${signal.backtestSamples} past trades`
-                  : 'not enough history to test',
+                pct: eScore?.pct ?? null, pctLabel: `engine · ${eScore?.basis || 'no data'}`,
+                sub: eScore?.note || 'no candles',
                 warn: blocks,
               },
               {
                 key: 'ai', title: `AI trade · ${aiName}`, side: aiDir, p: aiPlan,
                 tag: agrees ? 'agrees with backtest' : 'disagrees with backtest', tagTone: agrees ? 'bull' : 'hold',
-                pct: result.confidence, pctLabel: 'AI says',
-                sub: record?.scored
-                  ? `AI record ${record.aiRight}/${record.scored} right (${record.aiRate}%)`
-                  : 'AI % is its own guess · no scored record yet',
+                pct: aScore.pct, pctLabel: `AI · ${aScore.basis}`,
+                sub: aScore.note,
                 warn: aiPlan && !aiPlan.ok ? aiPlan.reasons : [],
               },
             ].filter(t => t.key === view).map(t => {
@@ -491,7 +509,7 @@ const EngineVsAI = ({ signal, aiResult, record, view = 'bt', onSelect }) => {
   // Always-trade: show the graded directional pick (Strong / Moderate / Weak / Avoid)
   const g = gradeTrade(signal)
   const eng = (signal && g)
-    ? { action: g.dir === 'CALL' ? 'BUY CALL' : 'BUY PUT', conf: g.quality, color: g.tone, tag: g.label }
+    ? { action: g.dir === 'CALL' ? 'BUY CALL' : 'BUY PUT', conf: engineScore(signal)?.pct ?? null, color: g.tone, tag: g.label }
     : { action: 'NO DATA', conf: null, color: 'gray-500', tag: 'no candles' }
 
   // Bad grades (AVOID / RISKY / WEAK = bear tone) render MUTED gray, not alarming red —
@@ -501,7 +519,7 @@ const EngineVsAI = ({ signal, aiResult, record, view = 'bt', onSelect }) => {
   const ai = aiResult && !aiResult.error
     ? {
         action: aiResult.optionType === 'PUT' ? 'BUY PUT' : 'BUY CALL',
-        conf: aiResult.confidence,
+        score: aiScore(aiResult, record),
       }
     : null
 
@@ -551,10 +569,11 @@ const EngineVsAI = ({ signal, aiResult, record, view = 'bt', onSelect }) => {
         </div>
         <div className="text-2xl font-black text-gray-400">{ai ? ai.action : '—'}</div>
         <div className="text-xs text-gray-500 mt-1">
-          {record?.scored
-            ? <><span className={`font-bold ${record.aiRate >= 50 ? 'text-bull' : 'text-bear'}`}>{record.aiRate}% right</span> <span className="text-gray-600">· {record.scored} scored calls</span></>
-            : <span className="text-gray-600">{ai ? 'no scored calls yet' : 'not run yet'}</span>}
+          {ai
+            ? <><span className="font-bold text-gray-300">{ai.score.pct}%</span> <span className="text-gray-600">· {ai.score.basis}</span></>
+            : <span className="text-gray-600">not run yet</span>}
         </div>
+        {ai && <div className="mt-1.5 text-[10px] text-gray-600 font-mono">{ai.score.note}</div>}
         {ai && <div className="mt-2 text-[9px] text-primary-400">{view === 'ai' ? '▼ showing below' : 'Tap to show this trade'}</div>}
       </button>
     </div>
