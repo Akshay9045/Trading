@@ -60,18 +60,29 @@ const cached = (key, ttlMs, fn) => {
 
 // ── NSE India — live quotes via Vite middleware ───────────────────────────
 let nseSnapshot = null   // { NIFTY: {...}, BANKNIFTY: {...}, VIX: {...}, ts }
+let nseFetchedAt = 0
+let nseInFlight = null
 
-const refreshNSESnapshot = async () => {
-  const { data } = await axios.get('/api/nse-data', { timeout: 8000 })
-  if (data.error) throw new Error(data.error)
-  nseSnapshot = data
-  return data
+// Fetched when a quote is asked for (page open / refresh), shared by everything that asks within
+// 5 seconds. No background timer: Railway bills every byte the API sends.
+const refreshNSESnapshot = () => {
+  if (!nseInFlight) {
+    nseInFlight = axios.get('/api/nse-data', { timeout: 8000 })
+      .then(({ data }) => {
+        if (data.error) throw new Error(data.error)
+        nseSnapshot = data
+        nseFetchedAt = Date.now()
+        return data
+      })
+      .finally(() => { nseInFlight = null })
+  }
+  return nseInFlight
 }
 
 const getNSEQuote = async (symbol) => {
   if (!NSE_INDEX_NAMES[symbol]) return null  // not an NSE index
 
-  const snap = nseSnapshot || await refreshNSESnapshot()
+  const snap = nseSnapshot && Date.now() - nseFetchedAt < 5000 ? nseSnapshot : await refreshNSESnapshot()
   const row  = snap[symbol]
   if (!row) throw new Error(`${symbol} not in NSE data`)
 
@@ -293,11 +304,6 @@ export const fetchMultipleQuotes = (symbols) =>
       return acc
     }, {})
   )
-
-// Refresh NSE snapshot in background every 30 seconds
-setInterval(() => {
-  refreshNSESnapshot().catch(() => {})
-}, 30_000)
 
 export const fetchTopMovers = async () => ({ gainers: [], losers: [], unavailable: true })
 export const isUsingMockData = () => false

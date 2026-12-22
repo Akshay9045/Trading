@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, AlertTriangle, ShieldCheck, Loader2 } from 'lucide-react'
+import { X, AlertTriangle, ShieldCheck, Loader2, RefreshCw } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { useTrading } from '../../context/TradingContext'
@@ -19,6 +19,8 @@ const OrderTicket = () => {
   const { ticket, closeTicket, status, mode } = useTrading()
   const navigate = useNavigate()
   const live = mode === 'live'
+
+  const [priceTick, setPriceTick] = useState(0)   // ↻ next to the live price
 
   const [underlying, setUnderlying] = useState('NIFTY')
   const [optionType, setOptionType] = useState('CE')
@@ -49,7 +51,7 @@ const OrderTicket = () => {
     pricedFor.current = null
   }, [ticket])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load contract + live premium, refresh every 3s while open
+  // Load contract + premium when the ticket opens (↻ next to the price gets the latest)
   useEffect(() => {
     if (!ticket || !strike) return
     let active = true
@@ -80,10 +82,9 @@ const OrderTicket = () => {
         if (active) setLoadErr(e.message)
       }
     }
-    load()
-    const id = setInterval(load, 3000)
-    return () => { active = false; clearInterval(id) }
-  }, [ticket, underlying, optionType, strike, expiry])
+    load()   // once when the ticket opens or the contract changes; the ↻ next to the price reloads it
+    return () => { active = false }
+  }, [ticket, underlying, optionType, strike, expiry, priceTick])
 
   if (!ticket) return null
 
@@ -196,7 +197,10 @@ const OrderTicket = () => {
             {/* Live price */}
             <div className="flex items-center justify-between rounded-xl bg-white/[0.03] border border-white/[0.06] px-4 py-3">
               <div>
-                <div className="text-[10px] text-gray-500">Live premium</div>
+                <div className="text-[10px] text-gray-500 flex items-center gap-1.5">Premium
+                  <button type="button" onClick={() => setPriceTick(t => t + 1)} title="Get the latest price"
+                    className="text-gray-400 hover:text-white"><RefreshCw size={11} /></button>
+                </div>
                 <div className={`text-2xl font-mono font-bold ${accent}`}>{ltp != null ? `₹${ltp.toFixed(2)}` : '…'}</div>
               </div>
               <div className="text-right text-[11px] text-gray-500 font-mono leading-5">

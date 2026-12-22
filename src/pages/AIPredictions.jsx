@@ -11,6 +11,7 @@ import { getATMStrike, getNextExpiryISO } from '../services/optionsEngine'
 import { planTrade } from '../services/tradePlan'
 import { logAICall, scoreAICalls, getAIRecord } from '../services/aiTrackRecord'
 import GlassCard from '../components/ui/GlassCard'
+import { useApp } from '../context/AppContext'
 import Badge from '../components/ui/Badge'
 import { formatPrice } from '../utils/formatters'
 
@@ -597,9 +598,9 @@ const SymbolAnalysis = ({ symbol, autoRun }) => {
     }
   }, [timeframe, dataLoading, candles])
 
-  const { quote: liveQuote }  = useRealtimeQuote(symbol, 5000)
+  const { quote: liveQuote }  = useRealtimeQuote(symbol)   // on open + refresh / Re-analyze
   const quote                 = liveQuote || marketQuote
-  const chain                 = useOptionChain(symbol, quote?.price, 0, 10_000)   // live option premiums
+  const chain                 = useOptionChain(symbol, quote?.price)   // option premiums: on open + refresh / Re-analyze
 
   const [aiResult, setAiResult]  = useState(null)
   const [view, setView]          = useState('bt')   // which trade the card shows: backtest or AI
@@ -705,6 +706,16 @@ const SymbolAnalysis = ({ symbol, autoRun }) => {
     }
   }, [autoRun, signal, quote, dataLoading])   // eslint-disable-line
 
+  // Re-analyze = get the latest prices (candles, quote, option chain), then ask the AI on them.
+  // 'start' → wait until the reload begins, 'loading' → run once it has finished.
+  const { refreshAll } = useApp()
+  const [reanalyze, setReanalyze] = useState(null)
+  const reanalyzeWithFreshData = () => { setReanalyze('start'); refreshAll() }
+  useEffect(() => {
+    if (reanalyze === 'start' && dataLoading) setReanalyze('loading')
+    else if (reanalyze === 'loading' && !dataLoading) { setReanalyze(null); runAnalysis() }
+  }, [reanalyze, dataLoading])   // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="space-y-3">
       {/* Header row */}
@@ -739,14 +750,14 @@ const SymbolAnalysis = ({ symbol, autoRun }) => {
           </div>
 
         <button
-          onClick={runAnalysis}
-          disabled={aiLoading || dataLoading}
+          onClick={reanalyzeWithFreshData}
+          disabled={aiLoading || dataLoading || !!reanalyze}
           className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-primary-500/15 border border-primary-500/30
             text-primary-400 text-xs font-semibold hover:bg-primary-500/25 transition-all
             disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {aiLoading
-            ? <><Loader size={12} className="animate-spin" /> Analyzing…</>
+          {aiLoading || reanalyze
+            ? <><Loader size={12} className="animate-spin" /> {reanalyze ? 'Getting latest prices…' : 'Analyzing…'}</>
             : <><Brain size={12} /> {aiResult ? 'Re-analyze' : 'Analyze with AI'}</>}
         </button>
         </div>

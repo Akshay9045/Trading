@@ -4,7 +4,6 @@ import { fetchMultipleQuotes, fetchTopMovers } from '../services/apiService'
 const AppContext = createContext(null)
 
 const MARKET_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'SENSEX', 'VIX']
-const REFRESH_MS = parseInt(import.meta.env.VITE_REFRESH_INTERVAL) || 30000
 
 export const AppProvider = ({ children }) => {
   const [quotes, setQuotes] = useState({})
@@ -16,6 +15,10 @@ export const AppProvider = ({ children }) => {
   const [theme, setTheme] = useState('dark')
   const [isLoading, setIsLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState(null)
+  // Data loads when a page opens and when the user presses refresh / Re-analyze — never on a timer.
+  // Railway bills every byte the API sends out, and timers kept re-downloading the same data all day.
+  // Hooks that fetch include `refreshTick` in their effect deps; refreshAll() bumps it.
+  const [refreshTick, setRefreshTick] = useState(0)
 
   const refreshMarketData = useCallback(async () => {
     try {
@@ -33,11 +36,9 @@ export const AppProvider = ({ children }) => {
     }
   }, [])
 
-  useEffect(() => {
-    refreshMarketData()
-    const interval = setInterval(refreshMarketData, REFRESH_MS)
-    return () => clearInterval(interval)
-  }, [refreshMarketData])
+  useEffect(() => { refreshMarketData() }, [refreshMarketData, refreshTick])
+
+  const refreshAll = useCallback(() => setRefreshTick(t => t + 1), [])
 
   const addToWatchlist = (symbol) => {
     if (!watchlist.includes(symbol)) {
@@ -67,7 +68,9 @@ export const AppProvider = ({ children }) => {
       theme, toggleTheme,
       isLoading,
       lastUpdated,
-      refreshMarketData,
+      refreshMarketData: refreshAll,
+      refreshAll,
+      refreshTick,
     }}>
       {children}
     </AppContext.Provider>

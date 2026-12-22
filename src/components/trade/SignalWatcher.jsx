@@ -1,15 +1,14 @@
 import { useEffect, useState, useCallback } from 'react'
 import toast from 'react-hot-toast'
-import { useDirectionalSignal, useRealtimeQuote, useExpiries } from '../../hooks/useMarketData'
-import { buildOptionsSignal } from '../../services/optionsEngine'
+import { useDayPlan, planTicket } from '../../hooks/useDayPlan'
+import { getATMStrike } from '../../services/optionsEngine'
 import { useTrading } from '../../context/TradingContext'
 
-// Buy alerts: watches the options signal for each index in the background (on any
-// page) and alerts once per new BUY CALL / BUY PUT setup — sound, toast with a
-// "Review order" button, and a desktop notification. It never places an order.
+// Buy alerts: watches today's locked plan for each index in the background (on any
+// page) and alerts once when it's a proven setup — sound, toast with a "Review order"
+// button, and a desktop notification. It never places an order.
 const SYMBOLS = ['NIFTY', 'BANKNIFTY']
 const SETTING_KEY = 'trade.signalAlerts'
-const CANDLE_REFRESH_MS = 5 * 60_000
 
 const readSetting = () => { try { return localStorage.getItem(SETTING_KEY) !== 'off' } catch { return true } }
 
@@ -58,35 +57,34 @@ const isMarketHours = () => {
   return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && m >= 9 * 60 + 15 && m <= 15 * 60 + 30
 }
 
+// Rings once per day per index, when today's locked plan (server/dayPlan.js) is a
+// PROVEN setup. The plan is decided once at 09:45 and never flips, so neither do alerts.
 const Watch = ({ symbol, enabled }) => {
   const { openTicket } = useTrading()
-  const { signal, refresh } = useDirectionalSignal(symbol, '1D')
-  const { quote } = useRealtimeQuote(symbol, 15000)
-
+  // The one thing that still checks on a timer: with buy alerts on, during market hours only,
+  // once a minute (the day plan is a small answer). Off hours / alerts off: loads on open and refresh.
+  const [inHours, setInHours] = useState(isMarketHours)
   useEffect(() => {
-    const id = setInterval(() => { if (isMarketHours()) refresh() }, CANDLE_REFRESH_MS)
+    const id = setInterval(() => setInHours(isMarketHours()), 60_000)   // local clock only, no request
     return () => clearInterval(id)
-  }, [refresh])
-
-  useExpiries(symbol)   // re-render when Groww's real expiry dates arrive
-  const opts = buildOptionsSignal(signal, symbol, quote)
-  // The pick is always CALL or PUT now; only ring for picks with an edge (STRONG/OK),
-  // otherwise every flip of a WEAK pick would sound an alert.
-  const key = opts && opts.grade !== 'WEAK' ? `${symbol}|${opts.action}|${opts.atmStrike}` : null
+  }, [])
+  const { plan } = useDayPlan(symbol, enabled && inHours ? 60_000 : 0)
+  const today = plan?.today
+  const key = today?.proven && !today.result ? `${symbol}|${today.date}|${today.side}` : null
 
   useEffect(() => {
     if (!enabled || !key || !isMarketHours()) return
     const storeKey = `trade.lastAlert.${symbol}`
-    const day = new Date().toDateString()
     let last = null
     try { last = localStorage.getItem(storeKey) } catch { /* ignore */ }
-    if (last === `${day}|${key}`) return             // already alerted for this setup today
-    try { localStorage.setItem(storeKey, `${day}|${key}`) } catch { /* ignore */ }
+    if (last === key) return                         // already alerted for today's plan
+    try { localStorage.setItem(storeKey, key) } catch { /* ignore */ }
 
-    const side = opts.optionType === 'CALL' ? 'CE' : 'PE'
-    const title = `${opts.action}: ${symbol} ${opts.atmStrike} ${side}`
-    const body = `${opts.grade} · win ${opts.winChance}% · buy ₹${opts.atmPremium} · target ₹${opts.premiumTarget} · stop ₹${opts.premiumSL}`
-    const prefill = ticketFromSignal(opts)
+    const side = today.side === 'CALL' ? 'CE' : 'PE'
+    const title = `Proven setup: BUY ${today.side} · ${symbol}`
+    const body = `Moved ${today.movePct > 0 ? '+' : ''}${today.movePct}% by 09:45 · entry ₹${today.entry} · stop ₹${today.stop} · target ₹${today.target} · exit by 15:15`
+    const prefill = planTicket(today, today.entry, null)
+    prefill.strike = getATMStrike(today.entry, symbol)
 
     beep()
     toast((t) => (

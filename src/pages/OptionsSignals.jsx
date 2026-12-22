@@ -7,6 +7,8 @@ import {
 import { useDirectionalSignal, useRealtimeQuote, useOptionChain, useExpiries } from '../hooks/useMarketData'
 import { buildOptionsSignal } from '../services/optionsEngine'
 import OptionsSignalCard, { GRADE_STYLE } from '../components/options/OptionsSignalCard'
+import DayPlanCard from '../components/trade/DayPlanCard'
+import { useApp } from '../context/AppContext'
 import { useTrading } from '../context/TradingContext'
 import { ticketFromSignal } from '../components/trade/SignalWatcher'
 import RiskPanel from '../components/options/RiskPanel'
@@ -18,7 +20,7 @@ const SYMBOLS = ['NIFTY', 'BANKNIFTY']
 
 // ── Animated price digit — flashes on change ─────────────────────────────────
 const LivePrice = ({ symbol }) => {
-  const { quote, loading, error } = useRealtimeQuote(symbol, 5000)
+  const { quote, loading, error } = useRealtimeQuote(symbol)
   const prevPrice = useRef(null)
   const [flash, setFlash] = useState(null)   // 'up' | 'down' | null
 
@@ -82,7 +84,7 @@ const LivePrice = ({ symbol }) => {
 
 // ── Live stats strip below the price ─────────────────────────────────────────
 const LiveStats = ({ symbol }) => {
-  const { quote } = useRealtimeQuote(symbol, 5000)
+  const { quote } = useRealtimeQuote(symbol)
   if (!quote) return null
 
   const items = [
@@ -107,7 +109,7 @@ const LiveStats = ({ symbol }) => {
 
 // ── Symbol tab with live price baked in ──────────────────────────────────────
 const SymbolTab = ({ symbol, isSelected, onClick }) => {
-  const { quote } = useRealtimeQuote(symbol, 5000)
+  const { quote } = useRealtimeQuote(symbol)
   const { signal }  = useDirectionalSignal(symbol, '1D')
   const isPos = (quote?.changePercent ?? 0) >= 0
   const optionType = signal?.type === 'BUY' ? 'CALL' : signal?.type === 'SELL' ? 'PUT' : null
@@ -152,9 +154,9 @@ const SymbolTab = ({ symbol, isSelected, onClick }) => {
 
 // ── Compact card for secondary symbol ────────────────────────────────────────
 const CompactCard = ({ symbol, delay }) => {
-  const { quote }  = useRealtimeQuote(symbol, 5000)
+  const { quote }  = useRealtimeQuote(symbol)
   const { signal } = useDirectionalSignal(symbol, '1D')
-  const chain      = useOptionChain(symbol, quote?.price, 0, 15_000)   // live premiums, 15s
+  const chain      = useOptionChain(symbol, quote?.price)   // premiums: on open + refresh
   useExpiries(symbol)   // re-render when Groww's real expiry dates arrive
   const opts = buildOptionsSignal(signal, symbol, quote, chain)
 
@@ -272,14 +274,15 @@ const HowToUse = () => (
 const OptionsSignals = () => {
   const [selected, setSelected]   = useState('NIFTY')
   const [refreshKey, setRefreshKey]  = useState(0)
-  const { signal, loading, refresh } = useDirectionalSignal(selected, '1D')
-  const { quote: liveQuote }         = useRealtimeQuote(selected, 5000)   // live 5s
-  const optionChain                  = useOptionChain(selected, liveQuote?.price, refreshKey, 15_000)   // live premiums, 15s
+  const { signal, loading } = useDirectionalSignal(selected, '1D')
+  const { quote: liveQuote }         = useRealtimeQuote(selected)   // on open + refresh
+  const optionChain                  = useOptionChain(selected, liveQuote?.price, refreshKey)   // premiums: on open + refresh
   const expiry                       = useExpiries(selected)   // real dates from Groww's instrument list
   const { openTicket, mode }         = useTrading()
 
-  // Manual refresh: reload candles AND re-pull the option chain on click
-  const handleRefresh = () => { refresh(); setRefreshKey(k => k + 1) }
+  // Refresh button: reload everything (candles, quotes, option chain). Nothing reloads on a timer.
+  const { refreshAll, lastUpdated } = useApp()
+  const handleRefresh = () => { refreshAll(); setRefreshKey(k => k + 1) }
 
   // Build options signal using live quote for price, candle signal for direction,
   // and the live option chain for real per-strike premiums + IV (falls back to
@@ -299,9 +302,10 @@ const OptionsSignals = () => {
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-bull/10 border border-bull/20">
-            <span className="w-1.5 h-1.5 bg-bull rounded-full animate-pulse" />
-            <span className="text-[11px] font-mono text-bull font-semibold">LIVE · 5s refresh</span>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.08]">
+            <span className="text-[11px] font-mono text-gray-400">
+              {lastUpdated ? `Prices as of ${lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} · press ↻ for latest` : 'Loading…'}
+            </span>
           </div>
           <button
             onClick={handleRefresh}
@@ -363,6 +367,14 @@ const OptionsSignals = () => {
           </div>
         </div>
       </GlassCard>
+
+      {/* ── Today's locked plan — the decision to trade from (doesn't flip) ── */}
+      <DayPlanCard symbol={selected} spot={liveQuote?.price} chain={optionChain} delay={0.08} />
+
+      <p className="text-[11px] text-gray-500 -mt-2">
+        The signal cards below re-read the indicators on every candle, so they can change during the day.
+        Trade from <span className="text-gray-300">Today's plan</span> above — it's decided once at 09:45 and tested on 3 years of data.
+      </p>
 
       {/* ── Main layout ── */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">

@@ -2,11 +2,12 @@ import { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import {
   Wallet, Briefcase, ListOrdered, ShieldCheck, ShieldAlert, Plus, LogOut,
-  RotateCcw, AlertOctagon, Radio, FlaskConical, Bell, BellOff, XCircle,
+  RotateCcw, AlertOctagon, Radio, FlaskConical, Bell, BellOff, XCircle, RefreshCw,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import GlassCard from '../components/ui/GlassCard'
 import { useTrading } from '../context/TradingContext'
+import { useApp } from '../context/AppContext'
 import { tradeApi } from '../services/tradeApi'
 import { useSignalAlertsSetting } from '../components/trade/SignalWatcher'
 
@@ -130,17 +131,16 @@ const Trade = () => {
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(null)   // id of the row being acted on
   const [alertsOn, setAlertsOn] = useSignalAlertsSetting()
+  const { refreshTick, refreshAll } = useApp()
 
   const load = useCallback(async () => {
     try { setBook(await tradeApi.book()); setErr(null) }
     catch (e) { setErr(e.message) }
   }, [])
 
-  useEffect(() => {
-    load()
-    const id = setInterval(load, 3000)
-    return () => clearInterval(id)
-  }, [load, mode])
+  // On open, after each action and on refresh — no timer. Stop-loss/target protection runs on the
+  // server (server/trading.js), so it doesn't depend on this page being open or refreshed.
+  useEffect(() => { load() }, [load, mode, refreshTick])
 
   const act = async (key, fn, okMsg) => {
     setBusy(key)
@@ -171,6 +171,10 @@ const Trade = () => {
           <p className="text-xs text-gray-500 mt-0.5">Groww orders · positions · stop-loss &amp; target protection</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button onClick={refreshAll} title="Refresh positions and orders"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/[0.08] text-gray-400 hover:text-white text-xs font-semibold">
+            <RefreshCw size={14} /> Refresh
+          </button>
           <button onClick={enableAlerts}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold ${alertsOn ? 'bg-primary-500/15 border-primary-500/30 text-primary-400' : 'border-white/[0.08] text-gray-400 hover:text-white'}`}>
             {alertsOn ? <Bell size={14} /> : <BellOff size={14} />} Buy alerts {alertsOn ? 'on' : 'off'}
