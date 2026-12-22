@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { tradeApi } from '../services/tradeApi'
+import { useApp } from './AppContext'
 
 // Shared trading state: paper/live mode, Groww auth, risk limits, and the order
 // ticket (opened from any page, rendered once in Layout).
@@ -15,11 +16,8 @@ export const TradingProvider = ({ children }) => {
     catch (e) { setStatusError(e.message) }
   }, [])
 
-  useEffect(() => {
-    refreshStatus()
-    const id = setInterval(refreshStatus, 15000)
-    return () => clearInterval(id)
-  }, [refreshStatus])
+  const { refreshTick } = useApp()
+  useEffect(() => { refreshStatus() }, [refreshStatus, refreshTick])   // no timer: on load and on refresh
 
   const setMode = useCallback(async (mode, confirm) => {
     const r = await tradeApi.setMode(mode, confirm)

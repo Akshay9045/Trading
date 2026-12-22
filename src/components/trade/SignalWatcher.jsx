@@ -61,7 +61,14 @@ const isMarketHours = () => {
 // PROVEN setup. The plan is decided once at 09:45 and never flips, so neither do alerts.
 const Watch = ({ symbol, enabled }) => {
   const { openTicket } = useTrading()
-  const { plan } = useDayPlan(symbol)
+  // The one thing that still checks on a timer: with buy alerts on, during market hours only,
+  // once a minute (the day plan is a small answer). Off hours / alerts off: loads on open and refresh.
+  const [inHours, setInHours] = useState(isMarketHours)
+  useEffect(() => {
+    const id = setInterval(() => setInHours(isMarketHours()), 60_000)   // local clock only, no request
+    return () => clearInterval(id)
+  }, [])
+  const { plan } = useDayPlan(symbol, enabled && inHours ? 60_000 : 0)
   const today = plan?.today
   const key = today?.proven && !today.result ? `${symbol}|${today.date}|${today.side}` : null
 

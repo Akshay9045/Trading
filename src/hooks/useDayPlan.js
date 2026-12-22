@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react'
 import axios from 'axios'
+import { useApp } from '../context/AppContext'
 
-// Today's locked day plan for one index (server/dayPlan.js). Refreshes every minute;
-// the decision itself never changes once made at 09:45.
-export const useDayPlan = (symbol, pollMs = 60_000) => {
+// Today's locked day plan for one index (server/dayPlan.js). Loads on open and on refresh;
+// `pollMs` (only the buy-alert watcher passes it) re-checks on a timer.
+// The decision itself never changes once made at 09:45.
+export const useDayPlan = (symbol, pollMs = 0) => {
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState(null)
+  const { refreshTick } = useApp()
 
   useEffect(() => {
     let active = true
@@ -13,9 +16,9 @@ export const useDayPlan = (symbol, pollMs = 60_000) => {
       .then(({ data }) => { if (active) { setPlan(data); setError(null) } })
       .catch(err => { if (active) setError(err.response?.data?.error || err.message) })
     load()
-    const id = setInterval(load, pollMs)
+    const id = pollMs ? setInterval(load, pollMs) : null
     return () => { active = false; clearInterval(id) }
-  }, [symbol, pollMs])
+  }, [symbol, pollMs, refreshTick])
 
   return { plan, error }
 }
