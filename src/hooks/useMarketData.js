@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useApp } from '../context/AppContext'
 import { fetchCandles, fetchQuote, fetchOptionChain } from '../services/apiService'
 import { generateSignal } from '../services/signalEngine'
 import { runBacktest } from '../services/backtestEngine'
@@ -101,10 +102,11 @@ export const useMarketData = (symbol, timeframe = '1D') => {
   // for 15m/daily timeframes don't change minute-to-minute, and constant polling
   // is what kept re-poking Groww's token endpoint during a rate-limit cooldown.
   // Use the returned `refresh` (the manual button) to pull fresh data on demand.
+  const { refreshTick } = useApp()
   useEffect(() => {
     load()
     return () => { latestLoad.current++ }
-  }, [load])
+  }, [load, refreshTick])
 
   return { candles, quote, signal, loading, error, refresh: load }
 }
@@ -114,11 +116,11 @@ export const useMarketData = (symbol, timeframe = '1D') => {
 // Returns null until loaded or if the chain is unavailable (engine then falls
 // back to estimated premiums).
 // `refreshKey` (optional) — pass a value that changes when the user clicks refresh
-// to re-pull the chain on demand. `pollMs` (optional) keeps the premiums current and
-// retries after a failure. The server pauses logins on its own, so polling can't
-// hammer Groww's token endpoint.
-export const useOptionChain = (symbol, spot, refreshKey = 0, pollMs = 0) => {
+// to re-pull the chain on demand. It also reloads on the app-wide refresh (refreshTick).
+// `pollMs` is ignored: no timer, since Railway bills every byte the API sends.
+export const useOptionChain = (symbol, spot, refreshKey = 0, pollMs = 0) => {   // eslint-disable-line no-unused-vars
   const [chain, setChain] = useState(null)
+  const { refreshTick } = useApp()
   const spotRef = useRef(spot)
   spotRef.current = spot
 
@@ -134,9 +136,8 @@ export const useOptionChain = (symbol, spot, refreshKey = 0, pollMs = 0) => {
       }
     }
     load()
-    const id = pollMs ? setInterval(load, pollMs) : null
-    return () => { active = false; clearInterval(id) }
-  }, [symbol, refreshKey, pollMs])   // spot excluded — avoids refetch on every price tick
+    return () => { active = false }
+  }, [symbol, refreshKey, refreshTick])   // spot excluded — avoids refetch on every price tick. No timer (pollMs ignored)
 
   return chain
 }
@@ -186,8 +187,10 @@ export const useDailyTrend = (symbol) => {
   return trend
 }
 
-export const useRealtimeQuote = (symbol, intervalMs = 5000) => {
+// Loads on open and on refresh only (intervalMs is ignored: no timer, Railway bills every byte sent)
+export const useRealtimeQuote = (symbol, intervalMs = 0) => {   // eslint-disable-line no-unused-vars
   const [quote, setQuote] = useState(null)
+  const { refreshTick } = useApp()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
@@ -202,9 +205,8 @@ export const useRealtimeQuote = (symbol, intervalMs = 5000) => {
       }
     }
     refresh()
-    const interval = setInterval(refresh, intervalMs)
-    return () => { active = false; clearInterval(interval) }
-  }, [symbol, intervalMs])
+    return () => { active = false }
+  }, [symbol, refreshTick])
 
   return { quote, loading, error }
 }
